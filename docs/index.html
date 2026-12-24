@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d1024">
+<title>Васёк — кибер-приятель</title>
+<link rel="icon" type="image/png" href="assets/vasek-icon.png?v=2">
+<link rel="apple-touch-icon" href="assets/vasek-icon.png?v=2">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="style.css?v=8">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="avatar"><img src="assets/vasek.jpg?v=2" alt="Васёк"></div>
+      <div class="brand-text">
+        <div class="brand-title">Васёк</div>
+        <div class="brand-sub">кибер-приятель на GigaChat</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button class="theme-btn" id="themeBtn" type="button" title="Сменить тему">☀️</button>
+      <div class="online"><span class="dot"></span>онлайн</div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-view="chat">💬 Чат</button>
+    <button class="tab" data-view="chess">♟ Шахматы</button>
+    <button class="tab" data-view="checkers">⚪ Шашки</button>
+  </nav>
+
+  <main class="views">
+    <section class="view active" id="view-chat">
+      <div class="messages" id="messages"></div>
+      <div class="chips">
+        <button class="chip" type="button" data-text="Расскажи короткий смешной анекдот">🎭 Анекдот</button>
+        <button class="chip" type="button" data-text="Расскажи один удивительный факт">💡 Факт</button>
+        <button class="chip" type="button" data-text="Сочини короткий смешной стих про кота">📜 Стих</button>
+        <button class="chip" type="button" data-text="Сделай файл со списком покупок в docx">📄 Файл</button>
+        <button class="chip" type="button" data-text="Придумай интересную идею для дня и коротко опиши, как её реализовать">✨ Идея дня</button>
+        <button class="chip" type="button" data-text="Сделай красивый сайт-визитку для кофейни в одном HTML-файле">🌐 Сделай сайт</button>
+      </div>
+      <div class="progress-card hidden" id="chatProgress">
+        <div class="progress-avatar"><img src="assets/vasek.jpg?v=2" alt="Васёк"></div>
+        <div class="progress-body">
+          <div class="progress-top"><span id="progressStage">Васёк работает…</span><span class="progress-percent" id="progressPercent">0%</span></div>
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        </div>
+      </div>
+      <div class="typing hidden" id="chatTyping">
+        <span class="t-dot"></span><span class="t-dot"></span><span class="t-dot"></span>
+        <span style="margin-left:4px">Васёк печатает…</span>
+      </div>
+      <div class="photo-preview hidden" id="filePreview">
+        <img id="filePreviewImg" class="hidden" alt="">
+        <span id="filePreviewName"></span>
+        <button class="photo-remove" id="fileRemove" type="button" title="Убрать">✕</button>
+      </div>
+      <form class="composer" id="chatForm" autocomplete="off">
+        <button class="icon-btn attach" id="attachBtn" type="button" title="Прикрепить фото или файл">📎</button>
+        <input type="file" id="fileInput" hidden>
+        <div class="input-wrap">
+          <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Напиши Ваську…"></textarea>
+        </div>
+        <button class="icon-btn send" id="sendBtn" type="submit" title="Отправить">➤</button>
+      </form>
+      <div class="hint-line" id="chatHint">Подключаюсь к чату…</div>
+    </section>
+
+    <section class="view" id="view-chess">
+      <div class="game-bar">
+        <div class="game-status" id="chessStatus">Ваш ход (белые)</div>
+        <div class="game-actions">
+          <select id="chessLevel" class="select" title="Сложность ИИ">
+            <option value="1">Легко</option>
+            <option value="2" selected>Средне</option>
+            <option value="3">Сложно</option>
+          </select>
+          <button class="btn ghost" id="chessUndo" type="button" title="Отменить ход">↶</button>
+          <button class="btn" id="chessNew" type="button">Новая</button>
+        </div>
+      </div>
+      <div class="board-frame">
+        <div class="board chess-board" id="chessBoard"></div>
+      </div>
+      <div class="hint-line">Нажмите на фигуру, затем на клетку. Вы играете белыми.</div>
+    </section>
+
+    <section class="view" id="view-checkers">
+      <div class="game-bar">
+        <div class="game-status" id="checkersStatus">Ваш ход (белые)</div>
+        <div class="game-actions">
+          <select id="checkersLevel" class="select" title="Сложность ИИ">
+            <option value="2">Легко</option>
+            <option value="4" selected>Средне</option>
+            <option value="6">Сложно</option>
+          </select>
+          <button class="btn ghost" id="checkersUndo" type="button" title="Отменить ход">↶</button>
+          <button class="btn" id="checkersNew" type="button">Новая</button>
+        </div>
+      </div>
+      <div class="board-frame">
+        <div class="board checkers-board" id="checkersBoard"></div>
+      </div>
+      <div class="hint-line">Русские шашки: бить обязательно, дамки летают. Вы играете белыми.</div>
+    </section>
+  </main>
+</div>
+<script type="module" src="app.js?v=8"></script>
+</body>
+</html>
