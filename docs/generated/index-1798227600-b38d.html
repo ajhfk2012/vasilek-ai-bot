@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Рабочая страница</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+  }
+  .card {
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(12px);
+    border-radius: 24px;
+    padding: 48px 40px;
+    max-width: 460px;
+    width: 90%;
+    text-align: center;
+    box-shadow: 0 30px 60px rgba(0,0,0,0.4);
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+  h1 { font-size: 28px; margin-bottom: 12px; }
+  p { font-size: 16px; opacity: 0.9; margin-bottom: 28px; line-height: 1.5; }
+  .btn {
+    background: #ff6b6b;
+    color: #fff;
+    border: none;
+    padding: 14px 32px;
+    font-size: 17px;
+    border-radius: 50px;
+    cursor: pointer;
+    transition: transform 0.2s, background 0.3s;
+    font-weight: 600;
+  }
+  .btn:hover { background: #ff5252; transform: scale(1.04); }
+  #status { margin-top: 20px; font-size: 15px; min-height: 22px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Всё работает ✅</h1>
+    <p>Страница загружена и полностью готова к использованию. Нажмите кнопку ниже, чтобы проверить работу скриптов.</p>
+    <button class="btn" id="actionBtn">Проверить работу</button>
+    <div id="status"></div>
+  </div>
+<script>
+  (function(){
+    var btn = document.getElementById('actionBtn');
+    var status = document.getElementById('status');
+    if (!btn || !status) return;
+    btn.addEventListener('click', function(){
+      status.textContent = 'Успешно! Скрипт выполняется без ошибок.';
+      status.style.color = '#7dffb0';
+    });
+    console.log('Страница инициализирована корректно.');
+  })();
+</script>
+</body>
+</html>
