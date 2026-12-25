@@ -253,6 +253,20 @@ body::after { background: radial-gradient(circle, #2bb8ff, transparent 70%); bot
   box-shadow: 0 4px 12px rgba(96, 105, 255, .4);
 }
 .file-download:disabled { opacity: .6; }
+.file-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.file-open {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #1fa2c9, #27c98a);
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(39, 201, 138, .35);
+}
+.file-open:disabled { opacity: .6; }
 
 /* typing */
 .typing {
