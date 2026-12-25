@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Космический Рейнджер</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #050510; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+  #gameCanvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+  #hud { position: fixed; top: 16px; left: 16px; z-index: 10; pointer-events: none; text-shadow: 0 2px 8px rgba(0,0,0,0.8); }
+  #hud .stat { font-size: 18px; margin-bottom: 6px; letter-spacing: 1px; }
+  #hud .stat span { color: #ffd76a; font-weight: bold; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; z-index: 5; pointer-events: none; border: 2px solid rgba(255,255,255,0.85); border-radius: 50%; box-shadow: 0 0 12px rgba(120,200,255,0.6); }
+  #cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; }
+  #panel { position: fixed; bottom: 20px; left: 20px; right: 20px; z-index: 10; display: flex; gap: 14px; align-items: center; justify-content: space-between; pointer-events: none; }
+  .btn { pointer-events: auto; padding: 12px 22px; border: none; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; color: #fff; background: linear-gradient(135deg,#2b6cb0,#4299e1); box-shadow: 0 6px 20px rgba(66,153,225,0.45); transition: transform .15s, box-shadow .15s; letter-spacing: .5px; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(66,153,225,0.6); }
+  .btn:active { transform: scale(0.96); }
+  .btn.red { background: linear-gradient(135deg,#c53030,#e53e3e); box-shadow: 0 6px 20px rgba(229,62,62,0.45); }
+  .btn.green { background: linear-gradient(135deg,#2f855a,#48bb78); box-shadow: 0 6px 20px rgba(72,187,120,0.45); }
+  #msg { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 20; text-align: center; pointer-events: none; opacity: 0; transition: opacity .5s; }
+  #msg.show { opacity: 1; }
+  #msg h1 { font-size: 56px; text-shadow: 0 4px 24px rgba(0,0,0,0.9); letter-spacing: 2px; }
+  #msg p { font-size: 24px; margin-top: 14px; color: #ffd76a; }
+  #mini { position: fixed; right: 20px; top: 20px; width: 180px; height: 180px; z-index: 10; border: 2px solid rgba(255,255,255,0.25); border-radius: 12px; overflow: hidden; background: rgba(0,0,0,0.4); pointer-events: none; }
+  #mini canvas { width: 100%; height: 100%; }
+  .bar { width: 220px; height: 14px; background: rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden; pointer-events: none; }
+  .bar > div { height: 100%; width: 100%; background: linear-gradient(90deg,#48bb78,#f6e05e,#e53e3e); transition: width .1s; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div id="cross"></div>
+<div id="hud">
+  <div class="stat">СЧЁТ: <span id="score">0</span></div>
+  <div class="stat">ЩИТЫ: <span id="shield">100</span>%</div>
+  <div class="stat">БОЕЗАПАС: <span id="ammo">∞</span></div>
+  <div class="stat">УРОВЕНЬ: <span id="level">1</span></div>
+</div>
+<div id="mini"><canvas id="minimap"></canvas></div>
+<div id="panel">
+  <div class="bar" title="Щиты"><div id="shieldBar"></div></div>
+  <button class="btn green" id="btnStart">▶ СТАРТ</button>
+  <button class="btn" id="btnLeft">←</button>
+  <button class="btn" id="btnRight">→</button>
+  <button class="btn red" id="btnFire">ОГОНЬ</button>
+</div>
+<div id="msg"><h1 id="msgTitle"></h1><p id="msgSub"></p></div>
+
+<script>
+/* ================= 3D-ДВИЖОК (собственный, без библиотек) ================= */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W=innerWidth, H=innerHeight;
+canvas.width = W; canvas.height = H;
+addEventListener('resize', ()=>{
+  W=innerWidth; H=innerHeight; canvas.width=W; canvas.height=H;
+});
+
+const mcanvas = document.getElementById('minimap');
+const mctx = mcanvas.getContext('2d');
+mcanvas.width = 360; mcanvas.height = 360;
+
+/* ---------- математика ---------- */
+const sin=Math.sin, cos=Math.cos, sqrt=Math.sqrt, abs=Math.abs, pow=Math.pow, random=Math.random, PI=Math.PI, floor=Math.floor;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+/* ---------- камера ---------- */
+let cam = { x:0, y:2.5, z:0, yaw:0, pitch:0, roll:0 };
+let keys = {};
+addEventListener('keydown', e=>{ keys[e.code]=true; e.preventDefault(); });
+addEventListener('keyup', e=>{ keys[e.code]=false; });
+
+/* ---------- состояние игры ---------- */
+let state = 'menu'; // menu | play | win | lose
+let score=0, shield=100, level=1, ammo=Infinity;
+let stars = [];
+for(let i=0;i<700;i++) stars.push({ x:(random()*2-1)*200, y:(random()*2-1)*200, z:(random()*2-1)*200, r:random()*1.6+0.4, tw:random()*PI*2, sp:(random()*0.4+0.2) });
+
+let enemies=[], bullets=[], particles=[], asteroids=[], powerups=[];
+let ship = { x:0, y:2.5, z:0, vx:0, vy:0, vz:0, roll:0 };
+
+/* ---------- генерация уровня ---------- */
+function buildLevel(n){
+  enemies=[]; asteroids=[]; powerups=[];
+  for(let i=0;i<n;i++){
+    const ang = (i/n)*PI*2 + random()*1.2;
+    const r = 22 + random()*18;
+    enemies.push({
+      x: cos(ang)*r, y: 1.5+random()*5, z: sin(ang)*r,
+      hp: 30+level*10, maxhp: 30+level*10,
+      w: 2.4, h: 1.6, d: 2.4,
+      phase: random()*PI*2, speed: 0.6+random()*0.5+level*0.08,
+      fireCd: random()*2, hitT:0, bob: random()*PI*2
+    });
+  }
+  for(let i=0;i<n*2;i++){
+    const ang = random()*PI*2;
+    const r = 30 + random()*40;
+    asteroids.push({
+      x: cos(ang)*r, y: random()*6, z: sin(ang)*r,
+      r: 1.2+random()*2.2, rot: random()*PI*2, vr: (random()*2-1)*0.6,
+      vx:(random()*2-1)*0.3, vz:(random()*2-1)*0.3
+    });
+  }
+}
+
+/* ---------- утилиты 3D ---------- */
+function project(p){
+  // p: {x,y,z} в мировых координатах
+  let dx=p.x-cam.x, dy=p.y-cam.y, dz=p.z-cam.z;
+  // поворот вокруг Y (yaw)
+  let cosY=cos(cam.yaw), sinY=sin(cam.yaw);
+  let x1 = dx*cosY - dz*sinY;
+  let z1 = dx*sinY + dz*cosY;
+  let y1 = dy;
+  // поворот вокруг X (pitch)
+  let cosP=cos(cam.pitch), sinP=sin(cam.pitch);
+  let y2 = y1*cosP - z1*sinP;
+  let z2 = y1*sinP + z1*cosP;
+  // roll
+  let cosR=cos(cam.roll), sinR=sin(cam.roll);
+  let xr = x1*cosR - y2*sinR;
+  let yr = x1*sinR + y2*cosR;
+  if(z2<=0.2) return null;
+  const fov = 1.6;
+  const sx = W/2 + (xr/z2)*fov*H;
+  const sy = H/2 - (yr/z2)*fov*H;
+  const scale = (1/z2)*fov*H*0.6;
+  return {sx,sy,scale,z:z2};
+}
+
+function drawCube(c, w,h,d, color, glow){
+  const pts = [
+    {x:c.x-w/2,y:c.y-h/2,z:c.z-d/2},{x:c.x+w/2,y:c.y-h/2,z:c.z-d/2},
+    {x:c.x+w/2,y:c.y+h/2,z:c.z-d/2},{x:c.x-w/2,y:c.y+h/2,z:c.z-d/2},
+    {x:c.x-w/2,y:c.y-h/2,z:c.z+d/2},{x:c.x+w/2,y:c.y-h/2,z:c.z+d/2},
+    {x:c.x+w/2,y:c.y+h/2,z:c.z+d/2},{x:c.x-w/2,y:c.y+h/2,z:c.z+d/2}
+  ];
+  const proj = pts.map(p=>project(p));
+  if(proj.some(p=>!p)) return;
+  const faces = [
+    [0,1,2,3], [4,5,6,7], [0,1,5,4], [2,3,7,6], [0,3,7,4], [1,2,6,5]
+  ];
+  const normals = [
+    {x:0,y:0,z:-1},{x:0,y:0,z:1},{x:0,y:-1,z:0},{x:0,y:1,z:0},{x:-1,y:0,z:0},{x:1,y:0,z:0}
+  ];
+  // простая сортировка по средней глубине
+  const order = faces.map((f,i)=>({i,f, z: (proj[f[0]].z+proj[f1].z+proj[f[2]].z)/4 })).sort((a,b)=>b.z-a.z);
+  for(const o of order){
+    const f=o.f;
+    const n=normals[o.i];
+    // освещение: скалярное произведение с направлением "солнца"
+    const lx=0.4, ly=0.3, lz=0.7;
+    let nx=n.x, ny=n.y, nz=n.z;
+    // поворачиваем нормаль по yaw камеры грубо
+    const dl = (nx*lx+ny*ly+nz*lz);
+    const shade = clamp(0.35+dl*0.9, 0.2, 1.1);
+    let col = color;
+    let r=parseInt(col.slice(1,3),16), g=parseInt(col.slice(3,5),16), b=parseInt(col.slice(5,7),16);
+    r=floor(r*shade); g=floor(g*shade); b=floor(b*shade);
+    ctx.beginPath();
+    ctx.moveTo(proj[f[0]].sx, proj[f[0]].sy);
+    ctx.lineTo(proj[f[1]].sx, proj[f[1]].sy);
+    ctx.lineTo(proj[f[2]].sx, proj[f[2]].sy);
+    ctx.lineTo(proj[f[3]].sx, proj[f[3]].sy);
+    ctx.closePath();
+    ctx.fillStyle=`rgb(${r},${g},${b})`;
+    ctx.fill();
+    if(glow){
+      ctx.save(); ctx.globalAlpha=0.25; ctx.shadowColor=color; ctx.shadowBlur=18; ctx.fill(); ctx.restore();
+    }
+    ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.lineWidth=1; ctx.stroke();
+  }
+}
+
+function drawSphere(cx, cy, cz, rad, color, glow){
+  const p = project({x:cx,y:cy,z:cz});
+  if(!p) return;
+  const s = p.scale * (rad/1.6);
+  if(s<0.5) return;
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, s, 0, PI*2);
+  ctx.fillStyle=color;
+  ctx.fill();
+  if(glow){ ctx.save(); ctx.globalAlpha=0.35; ctx.shadowColor=color; ctx.shadowBlur=24; ctx.fill(); ctx.restore(); }
+  ctx.strokeStyle='rgba(0,0,0,0.3)'; ctx.lineWidth=1.5; ctx.stroke();
+  // блик
+  ctx.beginPath(); ctx.arc(p.sx-s*0.25, p.sy-s*0.25, s*0.2, 0, PI*2);
+  ctx.fillStyle='rgba(255,255,255,0.4)'; ctx.fill();
+}
+
+/* ---------- отрисовка ---------- */
+function render(){
+  // фон: глубокий космос с туманностью (радиальный градиент)
+  const bg = ctx.createRadialGradient(W*0.4,H*0.3,0, W*0.5,H*0.5, H*0.9);
+  bg.addColorStop(0,'#0a1026'); bg.addColorStop(0.5,'#1a1040'); bg.addColorStop(1,'#050510');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+
+  // звёзды (параллакс-слой)
+  for(const s of stars){
+    s.tw += s.sp*0.02;
+    const bri = 0.5+0.5*sin(s.tw);
+    const p = project({x:s.x+cam.x*0.1, y:s.y+cam.y*0.1, z:s.z+cam.z*0.1});
+    if(!p) continue;
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,s.r*(0.6+bri),0,PI*2);
+    ctx.fillStyle=`rgba(255,255,255,${0.3+bri*0.7})`;
+    ctx.fill();
+  }
+
+  // сетка пола (бесконечная плоскость)
+  const gridStep=6, gridHalf=60;
+  ctx.strokeStyle='rgba(90,160,255,0.10)'; ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let i=-gridHalf;i<=gridHalf;i+=gridStep){
+    const a=project({x:i,y:0,z:-gridHalf}); const b=project({x:i,y:0,z:gridHalf});
+    const c=project({x:-gridHalf,y:0,z:i}); const d=project({x:gridHalf,y:0,z:i});
+    if(a&&b){ ctx.moveTo(a.sx,a.sy); ctx.lineTo(b.sx,b.sy); }
+    if(c&&d){ ctx.moveTo(c.sx,c.sy); ctx.lineTo(d.sx,d.sy); }
+  }
+  ctx.stroke();
+
+  // горизонтальная линия горизонта (туман)
+  const hp = project({x:0,y:0,z:0});
+  if(hp){
+    ctx.strokeStyle='rgba(120,180,255,0.18)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(0,hp.sy); ctx.lineTo(W,hp.sy); ctx.stroke();
+  }
+
+  // астероиды
+  for(const a of asteroids){
+    a.rot += a.vr;
+    drawSphere(a.x, a.y, a.z, a.r, '#8a7b6a', false);
+    // тень-полоса
+    const p = project({x:a.x, y:a.r*0.1, z:a.z});
+    if(p){ ctx.beginPath(); ctx.ellipse(p.sx,p.sy,p.scale*(a.r/1.6)*1.4,p.scale*(a.r/1.6)*0.5,0,0,PI*2); ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.fill(); }
+  }
+
+  // враги
+  for(const e of enemies){
+    e.phase += 0.02; e.bob += 0.03;
+    const bobY = sin(e.bob)*0.35;
+    drawCube({x:e.x, y:e.y+bobY, z:e.z}, e.w, e.h, e.d, '#e53e3e', true);
+    // кабина
+    drawCube({x:e.x, y:e.y+bobY+e.h*0.4, z:e.z+e.d*0.25}, e.w*0.4, e.h*0.35, e.d*0.3, '#ffd76a', true);
+    // полоска HP
+    const p = project({x:e.x, y:e.y+bobY+e.h*0.9, z:e.z});
+    if(p){
+      const w = 60*(e.hp/e.maxhp);
+      ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(p.sx-32,p.sy-6,64,6);
+      ctx.fillStyle = e.hp/e.maxhp>0.5?'#48bb78':(e.hp/e.maxhp>0.25?'#f6e05e':'#e53e3e');
+      ctx.fillRect(p.sx-32,p.sy-6,w,6);
+    }
+    if(e.hitT>0){ const p2=project({x:e.x,y:e.y,z:e.z}); if(p2){ ctx.save(); ctx.globalAlpha=e.hitT; ctx.shadowColor='#fff'; ctx.shadowBlur=30; ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(p2.sx,p2.sy,12,0,PI*2); ctx.fill(); ctx.restore(); } e.hitT-=0.05; }
+  }
+
+  // корабль игрока
+  ship.roll = clamp(ship.roll*0.85 + (keys['ArrowLeft']?0.25:0) - (keys['ArrowRight']?0.25:0), -0.6, 0.6);
+  cam.roll = ship.roll;
+  ctx.save();
+  const sp = project({x:ship.x, y:ship.y, z:ship.z-0.5});
+  if(sp){
+    // корпус
+    drawCube({x:ship.x,y:ship.y,z:ship.z}, 1.6, 0.7, 3.2, '#2b6cb0', true);
+    // крылья
+    drawCube({x:ship.x-1.8,y:ship.y,z:ship.z}, 2.0, 0.25, 1.2, '#4299e1', false);
+    drawCube({x:ship.x+1.8,y:ship.y,z:ship.z}, 2.0, 0.25, 1.2, '#4299e1', false);
+    // двигатели
+    drawCube({x:ship.x-0.5,y:ship.y-0.4,z:ship.z+1.4}, 0.4, 0.5, 0.6, '#f6e05e', true);
+    drawCube({x:ship.x+0.5,y:ship.y-0.4,z:ship.z+1.4}, 0.4, 0.5, 0.6, '#f6e05e', true);
+    // пламя (динамическое)
+    const fl = 0.8+random()*1.2;
+    drawCube({x:ship.x-0.5,y:ship.y-0.6,z:ship.z+1.9}, 0.25, fl, 0.2, '#fc6a2a', true);
+    drawCube({x:ship.x+0.5,y:ship.y-0.6,z:ship.z+1.9}, 0.25, fl, 0.2, '#fc6a2a', true);
+    // кабина
+    drawCube({x:ship.x,y:ship.y+0.35,z:ship.z-0.4}, 0.7, 0.5, 0.9, '#90cdf4', true);
+  }
+  ctx.restore();
+
+  // пули
+  for(const b of bullets){
+    const p = project(b);
+    if(!p) continue;
+    ctx.save();
+    ctx.globalAlpha=0.9; ctx.shadowColor='#ffd76a'; ctx.shadowBlur=14;
+    ctx.fillStyle='#ffd76a';
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,clamp(p.scale*0.14,1.5,6),0,PI*2); ctx.fill();
+    ctx.restore();
+    // хвост
+    ctx.beginPath(); ctx.moveTo(p.sx,p.sy);
+    const tp = project({x:b.x-b.dx*2,y:b.y-b.dy*2,z:b.z-b.dz*2});
+    if(tp){ ctx.lineTo(tp.sx,tp.sy); ctx.strokeStyle='rgba(255,215,106,0.5)'; ctx.lineWidth=3; ctx.stroke(); }
+  }
+
+  // частицы (взрывы)
+  for(const pt of particles){
+    const p = project(pt);
+    if(!p) continue;
+    ctx.save();
+    ctx.globalAlpha=pt.life;
+    ctx.fillStyle=pt.c;
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,clamp(p.scale*pt.r,1,8),0,PI*2); ctx.fill();
+    ctx.restore();
+  }
+
+  // бонусы
+  for(const pu of powerups){
+    pu.t += 0.05;
+    const bobY = sin(pu.t)*0.5;
+    const p = project({x:pu.x,y:pu.y+bobY,z:pu.z});
+    if(!p) continue;
+    ctx.save();
+    ctx.shadowColor=pu.c; ctx.shadowBlur=20;
+    ctx.fillStyle=pu.c;
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,clamp(p.scale*0.5,4,14),0,PI*2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle='#fff'; ctx.font='bold 14px monospace'; ctx.textAlign='center';
+    ctx.fillText(pu.tip, p.sx, p.sy-16);
+  }
+}
+
+/* ---------- логика ---------- */
+function spawnPowerup(){
+  if(random()<0.003 && powerups.length<5){
+    const ang=random()*PI*2, r=15+random()*20;
+    powerups.push({x:cos(ang)*r, y:2+random()*4, z:sin(ang)*r, c:'#48bb78', tip:'ЩИТ', t:0, life:600});
+  }
+  if(random()<0.002 && powerups.length<5){
+    const ang=random()*PI*2, r=15+random()*20;
+    powerups.push({x:cos(ang)*r, y:2+random()*4, z:sin(ang)*r, c:'#f6e05e', tip:'БОЗ', t:0, life:600});
+  }
+}
+
+function update(){
+  if
+</body>
+</html>
