@@ -1,5 +1,5 @@
 import { Chess } from './chess.js';
-import { chooseChessMove } from './chess-ai.js?v=8';
+import { chooseChessMove } from './chess-ai.js?v=9';
 import { initialBoard, legalMoves, applyMove, aiMove, WHITE, BLACK, sideOf, isKingPiece } from './checkers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -194,9 +194,10 @@ function addFileCard(meta, att) {
   bubble.className = 'bubble file-bubble';
   const card = document.createElement('div');
   card.className = 'file-card';
+  const isHtml = /\.html?$/i.test(meta.filename || '') || /html/i.test(meta.mime || '');
   const icon = document.createElement('div');
   icon.className = 'file-icon';
-  icon.textContent = '📄';
+  icon.textContent = isHtml ? '🌐' : '📄';
   const info = document.createElement('div');
   info.className = 'file-info';
   const name = document.createElement('div');
@@ -207,6 +208,39 @@ function addFileCard(meta, att) {
   sub.textContent = [fmtSize(meta.size), meta.caption].filter(Boolean).join(' · ');
   info.appendChild(name);
   info.appendChild(sub);
+  const actions = document.createElement('div');
+  actions.className = 'file-actions';
+  if (isHtml) {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'file-open';
+    openBtn.textContent = '🌐 Открыть';
+    openBtn.addEventListener('click', async () => {
+      if (meta.url) {
+        try {
+          if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.openLink) {
+            window.Telegram.WebApp.openLink(meta.url);
+            return;
+          }
+        } catch (_) {}
+        window.open(meta.url, '_blank');
+        return;
+      }
+      openBtn.disabled = true;
+      try {
+        const res = await fetch(att.url);
+        if (!res.ok) throw new Error('http');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (_) {
+        window.open(att.url, '_blank');
+      }
+      openBtn.disabled = false;
+    });
+    actions.appendChild(openBtn);
+  }
   const dl = document.createElement('button');
   dl.type = 'button';
   dl.className = 'file-download';
@@ -233,9 +267,10 @@ function addFileCard(meta, att) {
     dl.disabled = false;
     dl.textContent = old;
   });
+  actions.appendChild(dl);
   card.appendChild(icon);
   card.appendChild(info);
-  card.appendChild(dl);
+  card.appendChild(actions);
   bubble.appendChild(card);
   wrap.appendChild(bubble);
   chatMessagesEl.appendChild(wrap);
