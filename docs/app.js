@@ -1,5 +1,5 @@
 import { Chess } from './chess.js';
-import { chooseChessMove } from './chess-ai.js?v=9';
+import { chooseChessMove } from './chess-ai.js?v=10';
 import { initialBoard, legalMoves, applyMove, aiMove, WHITE, BLACK, sideOf, isKingPiece } from './checkers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -130,6 +130,50 @@ function fmtSize(n) {
 
 function scrollChat() { chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight; }
 
+function userInitials(u) {
+  const a = ((u && u.first_name) || '').trim();
+  const b = ((u && u.last_name) || '').trim();
+  let s = ((a[0] || '') + (b[0] || '')).toUpperCase();
+  if (!s) s = (((u && u.username) || 'Г')[0] || 'Г').toUpperCase();
+  return s;
+}
+
+function tgAvatarUrl(u) {
+  if (!u) return '';
+  if (u.photo_url) return u.photo_url;
+  if (u.username) return 'https://t.me/i/userpic/320/' + encodeURIComponent(u.username) + '.jpg';
+  return '';
+}
+
+function fillAvatar(el, u) {
+  if (!el) return;
+  el.innerHTML = '';
+  const src = tgAvatarUrl(u);
+  if (src) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { el.textContent = u ? userInitials(u) : 'Г'; };
+    el.appendChild(img);
+  } else {
+    el.textContent = u ? userInitials(u) : 'Г';
+  }
+}
+
+function createUserAvatarButton(extraClass) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'user-avatar' + (extraClass ? ' ' + extraClass : '');
+  btn.title = 'Твой аккаунт';
+  fillAvatar(btn, tgUser);
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openAccountSheet();
+  });
+  return btn;
+}
+
 function addChatBubble(role, text, ts) {
   const wrap = document.createElement('div');
   wrap.className = `msg ${role === 'user' ? 'user' : 'bot'}`;
@@ -152,6 +196,7 @@ function addChatBubble(role, text, ts) {
   t.textContent = fmtTime(ts);
   bubble.appendChild(t);
   wrap.appendChild(bubble);
+  if (role === 'user') wrap.appendChild(createUserAvatarButton('msg-avatar'));
   chatMessagesEl.appendChild(wrap);
   scrollChat();
   return wrap;
@@ -176,6 +221,7 @@ function addUserAttachmentBubble(file, isImg, url, caption) {
   t.textContent = fmtTime(Date.now() / 1000);
   bubble.appendChild(t);
   wrap.appendChild(bubble);
+  wrap.appendChild(createUserAvatarButton('msg-avatar'));
   chatMessagesEl.appendChild(wrap);
   scrollChat();
 }
@@ -335,6 +381,14 @@ function tryRenderFile(mid) {
 
 function handleRelayEvent(payload) {
   if (!payload || typeof payload !== 'object') return;
+  if (payload.type === 'support_link') {
+    if (payload.uid === undefined || Number(payload.uid) === Number(chatState.uid)) handleSupportInvoice(payload);
+    return;
+  }
+  if (payload.type === 'support_error') {
+    if (payload.uid === undefined || Number(payload.uid) === Number(chatState.uid)) handleSupportError(payload);
+    return;
+  }
   if (payload.type === 'progress') {
     if (payload.uid === undefined || Number(payload.uid) === Number(chatState.uid)) {
       showProgress(payload.percent, payload.stage);
@@ -502,6 +556,150 @@ async function requestChatHistory() {
   });
 }
 
+// ===== Профиль Telegram и поддержка разработки звёздами =====
+const SUPPORT_ACCOUNT = '@Fifnid';
+const supportState = { amount: 25, busy: false };
+
+function openAccountSheet() {
+  const sheet = $('#accountSheet');
+  if (!sheet) return;
+  const name = tgUser ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ') : '';
+  const displayName = name || (tgUser && tgUser.username ? '@' + tgUser.username : 'Гость');
+  const nm = $('#accountName'); if (nm) nm.textContent = displayName;
+  const un = $('#accountUsername'); if (un) un.textContent = tgUser && tgUser.username ? '@' + tgUser.username : (tgUser ? 'username не указан' : 'Открой через Telegram');
+  const id = $('#accountId'); if (id) id.textContent = tgUser && tgUser.id ? 'Telegram ID: ' + tgUser.id : 'Аккаунт не определён';
+  const badge = $('#accountBadge'); if (badge) badge.textContent = tgUser ? '✓ Аккаунт Telegram подтверждён' : 'Открой мини-приложение из Telegram';
+  fillAvatar($('#accountAvatar'), tgUser);
+  sheet.classList.remove('hidden');
+}
+
+function closeAccountSheet() {
+  const sheet = $('#accountSheet');
+  if (sheet) sheet.classList.add('hidden');
+}
+
+function updateSupportSelection() {
+  document.querySelectorAll('.star-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.amount) === Number(supportState.amount)));
+  const send = $('#supportSend');
+  if (send) send.textContent = supportState.busy ? 'Создаю счёт…' : `Отправить ${supportState.amount} ⭐`;
+}
+
+function openSupportSheet() {
+  const sheet = $('#supportSheet');
+  if (!sheet) return;
+  const st = $('#supportStatus');
+  if (st) {
+    st.textContent = chatState.uid && tgInitData
+      ? `Звёзды уходят ${SUPPORT_ACCOUNT} через Telegram Stars.`
+      : 'Открой мини-приложение через Telegram, чтобы поддержать разработку звёздами.';
+  }
+  updateSupportSelection();
+  sheet.classList.remove('hidden');
+}
+
+function closeSupportSheet() {
+  const sheet = $('#supportSheet');
+  if (sheet) sheet.classList.add('hidden');
+}
+
+async function sendSupportInvoice() {
+  const st = $('#supportStatus');
+  if (!chatState.uid || !tgInitData) {
+    if (st) st.textContent = 'Открой через Telegram, чтобы отправить звёзды.';
+    return;
+  }
+  if (supportState.busy) return;
+  let amount = Number(supportState.amount) || 0;
+  const custom = $('#customStars');
+  if (custom && custom.value.trim()) amount = parseInt(custom.value.trim(), 10) || 0;
+  if (!Number.isInteger(amount) || amount < 1 || amount > 10000) {
+    if (st) st.textContent = 'Введи целое число звёзд от 1 до 10 000.';
+    return;
+  }
+  supportState.amount = amount;
+  supportState.busy = true;
+  updateSupportSelection();
+  if (st) st.textContent = 'Создаю счёт на оплату…';
+  const cid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+  const ok = await relayPostInbox({ v: 1, type: 'support_invoice', cid, uid: chatState.uid, initData: tgInitData, amount, ts: Date.now() });
+  if (!ok) {
+    supportState.busy = false;
+    updateSupportSelection();
+    if (st) st.textContent = '⚠️ Не удалось связаться с Telegram-ботом. Попробуй ещё раз.';
+  }
+}
+
+function handleSupportError(payload) {
+  supportState.busy = false;
+  updateSupportSelection();
+  const st = $('#supportStatus');
+  if (st) st.textContent = '⚠️ ' + (payload.error || 'Не удалось создать счёт на оплату.');
+}
+
+function handleSupportInvoice(payload) {
+  const url = payload && payload.url;
+  const amount = Number(payload && payload.amount) || supportState.amount;
+  supportState.busy = false;
+  updateSupportSelection();
+  const st = $('#supportStatus');
+  if (!url) {
+    if (st) st.textContent = '⚠️ Не удалось получить ссылку на оплату.';
+    return;
+  }
+  if (st) st.textContent = 'Открываю окно оплаты Telegram Stars…';
+  const onStatus = (status) => {
+    if (st) {
+      if (status === 'paid') st.textContent = `⭐ Спасибо за поддержку! Отправлено ${amount} ⭐.`;
+      else if (status === 'cancelled') st.textContent = 'Оплата отменена.';
+      else if (status === 'failed') st.textContent = '⚠️ Оплата не прошла. Попробуй ещё раз.';
+      else st.textContent = 'Окно оплаты открыто…';
+    }
+    if (status === 'paid') setTimeout(closeSupportSheet, 1800);
+  };
+  try {
+    if (tgApp && typeof tgApp.openInvoice === 'function') {
+      tgApp.openInvoice(url, onStatus);
+      return;
+    }
+  } catch (_) {}
+  window.open(url, '_blank');
+  onStatus('pending');
+}
+
+function initProfileAndSupport() {
+  const profileBtn = $('#profileBtn');
+  if (profileBtn) {
+    const av = document.createElement('span');
+    av.className = 'user-avatar';
+    fillAvatar(av, tgUser);
+    profileBtn.appendChild(av);
+    profileBtn.addEventListener('click', openAccountSheet);
+  }
+  const accountClose = $('#accountClose'); if (accountClose) accountClose.addEventListener('click', closeAccountSheet);
+  const accountSheet = $('#accountSheet'); if (accountSheet) accountSheet.addEventListener('click', (e) => { if (e.target === accountSheet) closeAccountSheet(); });
+  const supportBtn = $('#supportBtn'); if (supportBtn) supportBtn.addEventListener('click', openSupportSheet);
+  const supportFromAccount = $('#supportFromAccount'); if (supportFromAccount) supportFromAccount.addEventListener('click', () => { closeAccountSheet(); openSupportSheet(); });
+  const supportClose = $('#supportClose'); if (supportClose) supportClose.addEventListener('click', closeSupportSheet);
+  const supportSheet = $('#supportSheet'); if (supportSheet) supportSheet.addEventListener('click', (e) => { if (e.target === supportSheet) closeSupportSheet(); });
+  document.querySelectorAll('.star-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const amt = Number(btn.dataset.amount || 0);
+      if (amt > 0) {
+        supportState.amount = amt;
+        const custom = $('#customStars'); if (custom) custom.value = '';
+        updateSupportSelection();
+      }
+    });
+  });
+  const custom = $('#customStars');
+  if (custom) custom.addEventListener('input', () => {
+    const v = parseInt(custom.value, 10);
+    if (v > 0) { supportState.amount = v; updateSupportSelection(); }
+  });
+  const supportSend = $('#supportSend'); if (supportSend) supportSend.addEventListener('click', sendSupportInvoice);
+  updateSupportSelection();
+}
+
 function initChat() {
   if (!chatMessagesEl) return;
   loadCache();
@@ -565,7 +763,7 @@ function initChat() {
   }
   if (fileRemoveEl) fileRemoveEl.addEventListener('click', clearSelectedFile);
 
-  document.querySelectorAll('.chip').forEach((chip) => {
+  document.querySelectorAll('.chip:not(.support-chip)').forEach((chip) => {
     chip.addEventListener('click', () => {
       if (chatState.uploading) return;
       const text = chip.dataset.text || chip.textContent.trim();
@@ -851,6 +1049,7 @@ window.addEventListener('resize', () => {
 // ---------- init ----------
 initTelegram();
 initTheme();
+initProfileAndSupport();
 renderChess();
 renderCheckers();
 initChat();
