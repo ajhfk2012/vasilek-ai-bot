@@ -1,5 +1,5 @@
 import { Chess } from './chess.js';
-import { chooseChessMove } from './chess-ai.js?v=11';
+import { chooseChessMove } from './chess-ai.js?v=12';
 import { initialBoard, legalMoves, applyMove, aiMove, WHITE, BLACK, sideOf, isKingPiece } from './checkers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -82,6 +82,7 @@ const chatState = {
   uid: tgUser ? tgUser.id : null,
   cursor: {},
   seen: new Set(),
+  eventSeen: new Set(),
   pending: new Map(),
   typingTimer: null,
   messages: [],
@@ -440,6 +441,24 @@ function handleAttachmentEvent(ev) {
   tryRenderFile(mid);
 }
 
+function handleRelayLine(base, line) {
+  const s = String(line || '').trim();
+  if (!s) return;
+  let ev;
+  try { ev = JSON.parse(s); } catch (_) { return; }
+  if (ev.event && ev.event !== 'message') return;
+  if (ev.id) {
+    if (chatState.eventSeen.has(ev.id)) return;
+    chatState.eventSeen.add(ev.id);
+    if (chatState.eventSeen.size > 2000) chatState.eventSeen = new Set([...chatState.eventSeen].slice(-1000));
+    chatState.cursor[base] = ev.id;
+  }
+  if (ev.attachment) { handleAttachmentEvent(ev); return; }
+  let payload;
+  try { payload = JSON.parse(ev.message || ''); } catch (_) { return; }
+  handleRelayEvent(payload);
+}
+
 async function pollRelayBase(base) {
   const since = chatState.cursor[base] || '10s';
   const controller = new AbortController();
@@ -449,28 +468,51 @@ async function pollRelayBase(base) {
     const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
     if (!res.ok) return;
     const text = await res.text();
-    for (const line of text.split('\n')) {
-      const s = line.trim();
-      if (!s) continue;
-      let ev;
-      try { ev = JSON.parse(s); } catch (_) { continue; }
-      if (ev.event && ev.event !== 'message') continue;
-      if (ev.id) chatState.cursor[base] = ev.id;
-      if (ev.attachment) { handleAttachmentEvent(ev); continue; }
-      let payload;
-      try { payload = JSON.parse(ev.message || ''); } catch (_) { continue; }
-      handleRelayEvent(payload);
-    }
+    for (const line of text.split('\n')) handleRelayLine(base, line);
   } catch (_) {
   } finally {
     clearTimeout(timer);
   }
 }
 
+// Мгновенная доставка через поток ntfy; опрос ниже работает как страховка.
+async function streamRelayBase(base) {
+  const since = chatState.cursor[base] || '10s';
+  const controller = new AbortController();
+  const res = await fetch(`${base}/${RELAY_OUTBOX}/json?since=${encodeURIComponent(since)}`, {
+    signal: controller.signal,
+    cache: 'no-store',
+  });
+  if (!res.ok || !res.body || typeof res.body.getReader !== 'function') throw new Error('stream unavailable');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      handleRelayLine(base, line);
+    }
+  }
+}
+
 async function pollRelayLoop(base) {
   while (chatState.uid && tgInitData) {
     await pollRelayBase(base);
-    await sleep(2000);
+    await sleep(1400);
+  }
+}
+
+async function streamRelayLoop(base) {
+  while (chatState.uid && tgInitData) {
+    try {
+      await streamRelayBase(base);
+    } catch (_) {}
+    await sleep(1200);
   }
 }
 
@@ -784,12 +826,80 @@ function initChat() {
   });
 
   requestChatHistory();
-  RELAY_BASES.forEach((b) => pollRelayLoop(b));
+  RELAY_BASES.forEach((b) => {
+    pollRelayLoop(b);
+    streamRelayLoop(b);
+  });
 }
 
 // ================= CHESS =================
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const chessState = { game: new Chess(), selected: null, legal: [], history: [], lastMove: null, aiThinking: false };
+
+// ===== Плавная анимация ходов (шахматы и шашки) =====
+function playSlide(el, frames, duration, easing) {
+  if (!el || typeof el.animate !== 'function') return;
+  try {
+    el.animate(frames, {
+      duration,
+      easing: easing || 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+      fill: 'none',
+    });
+  } catch (_) {}
+}
+
+function animateChessMove(fromSq, toSq, flags) {
+  const bw = chessBoardEl && chessBoardEl.clientWidth;
+  const bh = chessBoardEl && chessBoardEl.clientHeight;
+  if (!bw || !bh || !fromSq || !toSq) return;
+  const sqW = bw / 8;
+  const sqH = bh / 8;
+  const fromCol = FILES.indexOf(fromSq[0]);
+  const toCol = FILES.indexOf(toSq[0]);
+  const fromRank = parseInt(fromSq[1], 10);
+  const toRank = parseInt(toSq[1], 10);
+  if (fromCol < 0 || toCol < 0 || !fromRank || !toRank) return;
+  const dx = (fromCol - toCol) * sqW;
+  const dy = (toRank - fromRank) * sqH;
+  const destSq = chessBoardEl.querySelector(`.sq[data-sq="${toSq}"]`);
+  playSlide(destSq && destSq.querySelector('.piece-img'), [
+    { transform: `translate(${dx}px, ${dy}px)` },
+    { transform: 'translate(0px, 0px)' },
+  ], 260);
+  // Рокировка: одновременно двигаем ладью.
+  if (flags && (flags.indexOf('k') >= 0 || flags.indexOf('q') >= 0)) {
+    const rank = toSq[1];
+    const rookFrom = (flags.indexOf('k') >= 0 ? 'h' : 'a') + rank;
+    const rookTo = (flags.indexOf('k') >= 0 ? 'f' : 'd') + rank;
+    const rdx = (FILES.indexOf(rookFrom[0]) - FILES.indexOf(rookTo[0])) * sqW;
+    const rookDest = chessBoardEl.querySelector(`.sq[data-sq="${rookTo}"]`);
+    playSlide(rookDest && rookDest.querySelector('.piece-img'), [
+      { transform: `translate(${rdx}px, 0px)` },
+      { transform: 'translate(0px, 0px)' },
+    ], 280);
+  }
+}
+
+function animateCheckersMove(mv) {
+  if (!mv || !checkersBoardEl) return;
+  const bw = checkersBoardEl.clientWidth;
+  const bh = checkersBoardEl.clientHeight;
+  if (!bw || !bh) return;
+  const sqW = bw / 8;
+  const sqH = bh / 8;
+  const destSq = checkersBoardEl.querySelector(`.sq[data-i="${mv.to}"]`);
+  const disc = destSq && destSq.querySelector('.disc');
+  if (!disc) return;
+  const points = [mv.from, ...(Array.isArray(mv.steps) && mv.steps.length ? mv.steps : [mv.to])];
+  if (points[points.length - 1] !== mv.to) points.push(mv.to);
+  const toCol = mv.to & 7;
+  const toRow = mv.to >> 3;
+  const frames = points.map((p) => ({
+    transform: `translate(${((p & 7) - toCol) * sqW}px, ${((p >> 3) - toRow) * sqH}px)`,
+  }));
+  const duration = points.length > 2 ? Math.max(300, 200 * (points.length - 1)) : 280;
+  playSlide(disc, frames, duration, points.length > 2 ? 'ease-in-out' : 'cubic-bezier(0.22, 0.61, 0.36, 1)');
+}
 function fitBoard(el) {
   const frame = el && el.parentElement;
   if (!frame) return;
@@ -867,9 +977,12 @@ function chessOnSquare(sq) {
           chessState.lastMove = { from: mv.from, to: mv.to };
           chessState.selected = null;
           chessState.legal = [];
+          const aiNext = g.turn() === 'b' && !g.game_over();
+          chessState.aiThinking = aiNext;
           if (g.in_checkmate() && g.turn() === 'b') celebrate();
           renderChess();
-          chessAiTurn();
+          animateChessMove(mv.from, mv.to, res.flags || '');
+          if (aiNext) setTimeout(() => chessAiTurn(), 300);
           return;
         }
       } catch (_) {}
@@ -887,23 +1000,24 @@ function chessOnSquare(sq) {
 
 async function chessAiTurn() {
   const g = chessState.game;
-  if (g.turn() !== 'b' || g.game_over()) return;
+  if (g.turn() !== 'b' || g.game_over()) { chessState.aiThinking = false; renderChess(); return; }
   chessState.aiThinking = true;
-  renderChess();
-  await sleep(120);
+  await sleep(220);
   let mv = null;
   try {
     mv = await new Promise((resolve) => setTimeout(() => resolve(chooseChessMove(g, Number(chessLevelEl.value || 2))), 0));
   } catch (_) { mv = null; }
+  let aiRes = null;
   if (mv) {
     try {
-      g.move({ from: mv.from, to: mv.to, promotion: mv.promotion || 'q' });
+      aiRes = g.move({ from: mv.from, to: mv.to, promotion: mv.promotion || 'q' });
       chessState.history.push(2);
       chessState.lastMove = { from: mv.from, to: mv.to };
-    } catch (_) {}
+    } catch (_) { aiRes = null; }
   }
   chessState.aiThinking = false;
   renderChess();
+  if (aiRes) animateChessMove(mv.from, mv.to, aiRes.flags || '');
 }
 
 chessBoardEl.addEventListener('click', (e) => {
@@ -988,9 +1102,13 @@ function checkersOnSquare(i) {
       checkersState.lastMove = { from: mv.from, to: mv.to };
       checkersState.selected = null;
       checkersState.legal = [];
-      if (!legalMoves(checkersState.board, BLACK).length) celebrate();
+      const blackMoves = legalMoves(checkersState.board, BLACK);
+      const aiNext = blackMoves.length > 0;
+      checkersState.aiThinking = aiNext;
+      if (!aiNext) celebrate();
       renderCheckers();
-      checkersAiTurn();
+      animateCheckersMove(mv);
+      if (aiNext) setTimeout(() => checkersAiTurn(), 320);
       return;
     }
   }
@@ -1005,10 +1123,9 @@ function checkersOnSquare(i) {
 }
 
 async function checkersAiTurn() {
-  if (checkersState.side === WHITE) return;
+  if (checkersState.side === WHITE) { checkersState.aiThinking = false; renderCheckers(); return; }
   checkersState.aiThinking = true;
-  renderCheckers();
-  await sleep(140);
+  await sleep(240);
   const depth = Number(checkersLevelEl.value || 4);
   const mv = await new Promise((resolve) => setTimeout(() => resolve(aiMove(checkersState.board, BLACK, depth)), 0));
   if (mv) {
@@ -1019,6 +1136,7 @@ async function checkersAiTurn() {
   }
   checkersState.aiThinking = false;
   renderCheckers();
+  if (mv) animateCheckersMove(mv);
 }
 
 checkersBoardEl.addEventListener('click', (e) => {
