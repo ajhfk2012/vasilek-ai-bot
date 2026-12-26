@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>3D Куб — лабиринт</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#2d333b; --accent:#58a6ff;
+    --good:#3fb950; --bad:#f85149; --text:#e6edf3; --dim:#8b949e;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif; touch-action:none;}
+  #app{position:fixed; inset:0; display:flex; flex-direction:column;}
+  header{display:flex; align-items:center; justify-content:space-between;
+    padding:10px 16px; background:rgba(22,27,34,.85); backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--border); z-index:10; flex-shrink:0;}
+  .brand{font-weight:700; letter-spacing:.5px; font-size:15px;}
+  .brand span{color:var(--accent);}
+  .hud{display:flex; gap:14px; font-size:13px; color:var(--dim);}
+  .hud b{color:var(--text); font-size:15px;}
+  #wrap{flex:1; position:relative; overflow:hidden;}
+  canvas{position:absolute; inset:0; display:block; touch-action:none;}
+  /* оверлеи */
+  .overlay{position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center;
+    background:rgba(13,17,23,.78); backdrop-filter:blur(8px); z-index:20;
+    padding:24px; gap:14px;}
+  .overlay.hidden{display:none;}
+  .overlay h1{font-size:clamp(28px,7vw,54px); letter-spacing:2px; color:var(--accent);
+    text-shadow:0 0 24px rgba(88,166,255,.55);}
+  .overlay h2{font-size:clamp(20px,5vw,34px);}
+  .overlay p{max-width:420px; color:var(--dim); line-height:1.5; font-size:14px;}
+  .btn{background:var(--accent); color:#0d1117; font-weight:700; border:none;
+    padding:12px 28px; border-radius:10px; font-size:16px; cursor:pointer;
+    transition:transform .12s, box-shadow .2s; box-shadow:0 6px 20px rgba(88,166,255,.35);}
+  .btn:active{transform:scale(.95);}
+  .btn.ghost{background:transparent; color:var(--text); border:1px solid var(--border);
+    box-shadow:none;}
+  .controls{display:flex; gap:10px; margin-top:6px; flex-wrap:wrap; justify-content:center;}
+  .mini{font-size:12px; color:var(--dim); margin-top:4px;}
+  /* сенсоры */
+  #pad{position:absolute; left:14px; bottom:14px; width:120px; height:120px;
+    border-radius:50%; background:rgba(22,27,34,.7); border:1px solid var(--border);
+    z-index:15; display:flex; align-items:center; justify-content:center;
+    backdrop-filter:blur(6px); touch-action:none;}
+  #knob{width:46px; height:46px; border-radius:50%; background:var(--accent);
+    box-shadow:0 0 18px rgba(88,166,255,.6); position:absolute; left:37px; top:37px;
+    transition:transform .08s;}
+  #fire{position:absolute; right:14px; bottom:14px; width:64px; height:64px;
+    border-radius:50%; background:var(--good); color:#0d1117; font-weight:800;
+    border:none; font-size:13px; z-index:15; cursor:pointer;
+    box-shadow:0 0 20px rgba(63,185,80,.5); touch-action:none;}
+  #fire:active{transform:scale(.9);}
+  @media (min-width:720px){
+    #pad,#fire{display:none;}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">3D<span>LAB</span></div>
+    <div class="hud">Уровень <b id="lvl">1</b> · Кубики <b id="cnt">0</b> · Рекорд <b id="best">0</b></div>
+  </header>
+  <div id="wrap">
+    <canvas id="cv"></canvas>
+
+    <div id="pad"><div id="knob"></div></div>
+    <button id="fire">ПРЫЖОК</button>
+
+    <div class="overlay" id="menu">
+      <h1>3D LABYRINTH</h1>
+      <p>Веди куб к зелёному порталу. Собирай синие кристаллы — они открывают следующий уровень. Не падай с платформы!</p>
+      <div class="controls">
+        <div>⌨️ WASD / стрелки — движение</div>
+        <div>Space — прыжок</div>
+      </div>
+      <div class="controls">
+        <div>📱 джойстик слева · кнопка «ПРЫЖОК»</div>
+      </div>
+      <button class="btn" id="startBtn">ИГРАТЬ</button>
+      <div class="mini">Рекорд: <span id="bestMenu">0</span> уровней</div>
+    </div>
+
+    <div class="overlay hidden" id="win">
+      <h2>Уровень пройден!</h2>
+      <p id="winTxt">Отлично!</p>
+      <button class="btn" id="nextBtn">ДАЛЬШЕ →</button>
+      <button class="btn ghost" id="menuBtn">В меню</button>
+    </div>
+
+    <div class="overlay hidden" id="lose">
+      <h2>Падение!</h2>
+      <p>Куб сорвался с платформы. Попробуй ещё раз.</p>
+      <button class="btn" id="retryBtn">ЗАНОВО</button>
+      <button class="btn ghost" id="menuBtn2">В меню</button>
+    </div>
+
+    <div class="overlay hidden" id="pause">
+      <h2>Пауза</h2>
+      <button class="btn" id="resumeBtn">ПРОДОЛЖИТЬ</button>
+      <button class="btn ghost" id="menuBtn3">В меню</button>
+      <div class="mini">P / Esc — пауза</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('cv');
+  const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+  if(!gl){ document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;text-align:center;color:var(--text);background:var(--bg);padding:24px;font-family:sans-serif"><div><h1 style="color:var(--bad)">WebGL не поддерживается</h1><p>Открой игру в современном браузере (Chrome, Safari, Edge, Firefox).</p></div></div>'; return; }
+
+  // ---------- шейдеры ----------
+  const VS = `attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol;
+    uniform mat4 uM; uniform mat4 uV; uniform mat4 uP;
+    varying vec3 vN; varying vec3 vC; varying vec3 vP;
+    void main(){ vN = mat3(uM)*aNor; vC = aCol; vP = (uM*vec4(aPos,1.0)).xyz; gl_Position = uP*uV*uM*vec4(aPos,1.0); }`;
+  const FS = `precision mediump float; varying vec3 vN; varying vec3 vC; varying vec3 vP;
+    uniform vec3 uLight; uniform vec3 uCam;
+    void main(){ vec3 n = normalize(vN); vec3 l = normalize(uLight-vP); vec3 v = normalize(uCam-vP);
+      float diff = max(dot(n,l),0.0); float spec = pow(max(dot(reflect(-l,n),v),0.0),24.0);
+      float rim = pow(1.0-max(dot(n,v),0.0),1.5);
+      vec3 col = vC*(0.55+0.6*diff) + vec3(1.0)*spec*0.5 + vC*rim*0.5;
+      gl_FragColor = vec4(col,1.0); }`;
+  function sh(t,s){ const h=gl.createShader(s); gl.shaderSource(h,t); gl.compileShader(h);
+    if(!gl.getShaderParameter(h,gl.COMPILE_STATUS)) return null; return h; }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(VS,gl.VERTEX_SHADER)); gl.attachShader(prog, sh(FS,gl.FRAGMENT_SHADER));
+  gl.linkProgram(prog); gl.useProgram(prog);
+
+  // ---------- утилиты ----------
+  function attr(name,size){
+    const l = gl.getAttribLocation(prog,name);
+    gl.enableVertexAttribArray(l);
+    gl.vertexAttribPointer(l,size,gl.FLOAT,false,9*4,arguments[2]||0);
+  }
+  const F = new Float32Array(12*9*1000); // динамический буфер кубов
+  const buf = gl.createBuffer();
+  let nVerts = 0;
+  function pushCube(x,y,z,sx,sy,sz,r,g,b){
+    // 6 граней, 2 треугольника каждая
+    const v = [
+      // +X
+      [1,1,1],[1,1,-1],[1,-1,1],[1,1,-1],[1,-1,-1],[1,-1,1],
+      // -X
+      [-1,1,-1],[-1,1,1],[-1,-1,-1],[-1,1,1],[-1,-1,1],[-1,-1,-1],
+      // +Y
+      [-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1],[1,1,1],[-1,1,-1],
+      // -Y
+      [-1,-1,1],[1,-1,1],[1,-1,-1],[-1,-1,-1],[1,-1,-1],[-1,-1,1],
+      // +Z
+      [1,1,1],[-1,1,1],[1,-1,1],[-1,1,1],[-1,-1,1],[1,-1,1],
+      // -Z
+      [-1,1,-1],[1,1,-1],[1,-1,-1],[-1,1,-1],[1,-1,-1],[-1,-1,-1]
+    ];
+    const n = [
+      [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]
+    ];
+    for(let f=0;f<6;f++){
+      for(let t=0;t<6;t++){
+        const i = f*6+t, p = v[i];
+        const base = nVerts*9;
+        F[base]=p[0]*sx+x; F[base+1]=p[1]*sy+y; F[base+2]=p[2]*sz+z;
+        F[base+3]=n[f][0]; F[base+4]=n[f][1]; F[base+5]=n[f][2];
+        F[base+6]=r; F[base+7]=g; F[base+8]=b;
+        nVerts++;
+      }
+    }
+  }
+  function flush(){
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0,nVerts*9), gl.DYNAMIC_DRAW);
+    attr('aPos',3,0); attr('aNor',3,3*4); attr('aCol',3,6*4);
+    gl.drawArrays(gl.TRIANGLES,0,nVerts);
+    nVerts = 0;
+  }
+
+  // ---------- матрицы ----------
+  function mPersp(fovy,asp,near,far){
+    const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+    return [f/asp,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,2*far*near*nf, 0,0,-1,0];
+  }
+  function mLookAt(ex,ey,ez,cx,cy,cz,ux,uy,uz){
+    let zx=ex-cx,zy=ey-cy,zz=ez-cz; let zl=Math.hypot(zx,zy,zz); zx/=zl;zy/=zl;zz/=zl;
+    let xx=uy*zz-uz*zy, xy=uz*zx-ux*zz, xz=ux*zy-uy*zx; let xl=Math.hypot(xx,xy,xz); xx/=xl;xy/=xl;xz/=xl;
+    let yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+    return [xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*ex+xy*ey+xz*ez), -(yx*ex+yy*ey+yz*ez), -(zx*ex+zy*ey+zz*ez),1];
+  }
+  function mMul(a,b){ const o=new Array(16); for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[i*4+k]*b[k*4+j];o[i*4+j]=s;} return o; }
+  function mTrans(x,y,z){ return [1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]; }
+  function mRotY(a){ const c=Math.cos(a),s=Math.sin(a); return [c,0,s,0,0,1,0,0,-s,0,c,0,0,0,0,1]; }
+  function mRotX(a){ const c=Math.cos(a),s=Math.sin(a); return [1,0,0,0,0,c,-s,0,0,s,c,0,0,0,0,1]; }
+  function setM(name,m){ gl.uniformMatrix4fv(gl.getUniformLocation(prog,name),false,new Float32Array(m)); }
+
+  // ---------- состояние игры ----------
+  const state = {
+    level:1, best:+(localStorage.getItem('3dlab_best')||0),
+    running:false, paused:false, over:false, won:false,
+    camYaw:0, camPitch:0.25,
+  };
+  const keys = {};
+  let plat=[]; // {x,z,w,d,h, color}
+  let gems=[]; // {x,y,z, taken}
+  let player = {x:0,y:0,z:0, vx:0,vz:0, vy:0, onGround:false, rot:0, r:0.4};
+  let goal = {x:0,z:0};
+  let gemCount=0, gemsNeeded=0;
+
+  function saveBest(){ if(state.level-1>state.best){ state.best=state.level-1; localStorage.setItem('3dlab_best',state.best); } }
+
+  // ---------- генерация уровня ----------
+  function buildLevel(lv){
+    plat=[]; gems=[]; gemCount=0;
+    const seed = lv*7919;
+    function rnd(){ return (Math.sin(seed*++rnd.i)*43758.5453)%1; } rnd.i=0;
+    const rng = ()=>rnd();
+    // стартовая платформа
+    plat.push({x:0,z:0,w:6,d:6,h:0.6, col:[0.2,0.45,0.7]});
+    player.x=0; player.y=1.2; player.z=0; player.vx=0;player.vz=0;player.vy=0; player.onGround=false;
+    let cx=0, cz=0;
+    const steps = 3 + Math.floor(lv*1.5);
+    let dir = 0;
+    for(let i=0;i<steps;i++){
+      dir += (rng()>0.5?1:-1)*(rng()>0.7?1:0);
+      const a = dir*1.7;
+      const dist = 5 + rng()*4;
+      cx += Math.cos(a)*
+</body>
+</html>
