@@ -426,7 +426,6 @@
   $('againBtn').addEventListener('click', start);
   $('winBtn').addEventListener('click', start);
   $('menuBtn').addEventListener('click', showMenu);
-  $('menuBtn2').addEventListener('click', showMenu);
 
   // свайпы на телефоне
   let ts=null;
@@ -441,10 +440,6 @@
     else setDir(0, dy>0?1:-1);
     ts=null;
   }, {passive:false});
-
-  // кнопки паузы/заново в шапке
-  $('pauseBtn').addEventListener('click', togglePause);
-  $('resetBtn').addEventListener('click', start);
 
   // старт
   reset(true);
