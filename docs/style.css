@@ -803,8 +803,10 @@ body::before, body::after { display: none; }
   animation: none;
 }
 .brand-title {
+  margin: 0;
   font-size: 17px;
   font-weight: 700;
+  line-height: 1.15;
   letter-spacing: 0;
   color: var(--text);
   background: none;
