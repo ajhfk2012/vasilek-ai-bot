@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="assets/vasek-icon.png?v=2">
 <link rel="apple-touch-icon" href="assets/vasek-icon.png?v=2">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div id="app">
@@ -16,7 +16,7 @@
     <div class="brand">
       <div class="avatar"><img src="assets/vasek.jpg?v=2" alt="Васёк"></div>
       <div class="brand-text">
-        <div class="brand-title">Васёк</div>
+        <h1 class="brand-title">Васёк</h1>
       </div>
     </div>
     <div class="topbar-right">
@@ -55,15 +55,15 @@
         <span style="margin-left:4px">Васёк печатает…</span>
       </div>
       <div class="photo-preview hidden" id="filePreview">
-        <img id="filePreviewImg" class="hidden" alt="">
+        <img id="filePreviewImg" class="hidden" alt="Фото для отправки" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
         <span id="filePreviewName"></span>
         <button class="photo-remove" id="fileRemove" type="button" title="Убрать">✕</button>
       </div>
       <form class="composer" id="chatForm" autocomplete="off">
         <button class="icon-btn attach" id="attachBtn" type="button" title="Прикрепить фото или файл">📎</button>
-        <input type="file" id="fileInput" hidden>
+        <input type="file" id="fileInput" hidden aria-label="Прикрепить файл">
         <div class="input-wrap">
-          <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Напиши Ваську…"></textarea>
+          <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Напиши Ваську…" aria-label="Сообщение"></textarea>
         </div>
         <button class="icon-btn send" id="sendBtn" type="submit" title="Отправить">➤</button>
       </form>
@@ -135,7 +135,7 @@
         <button class="star-btn" type="button" data-amount="100">100 ⭐</button>
       </div>
       <div class="custom-star">
-        <input id="customStars" type="number" min="1" max="10000" placeholder="Своя сумма" inputmode="numeric">
+        <input id="customStars" type="number" min="1" max="10000" placeholder="Своя сумма" inputmode="numeric" aria-label="Своя сумма звёзд">
         <span>⭐</span>
       </div>
       <button class="btn support-send" id="supportSend" type="button">Отправить 25 ⭐</button>
