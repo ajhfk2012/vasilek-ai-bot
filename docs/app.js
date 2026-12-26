@@ -1,5 +1,5 @@
 import { Chess } from './chess.js';
-import { chooseChessMove } from './chess-ai.js?v=10';
+import { chooseChessMove } from './chess-ai.js?v=11';
 import { initialBoard, legalMoves, applyMove, aiMove, WHITE, BLACK, sideOf, isKingPiece } from './checkers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -558,7 +558,7 @@ async function requestChatHistory() {
 
 // ===== Профиль Telegram и поддержка разработки звёздами =====
 const SUPPORT_ACCOUNT = '@Fifnid';
-const supportState = { amount: 25, busy: false };
+const supportState = { amount: 25, busy: false, timer: null };
 
 function openAccountSheet() {
   const sheet = $('#accountSheet');
@@ -620,9 +620,19 @@ async function sendSupportInvoice() {
   supportState.busy = true;
   updateSupportSelection();
   if (st) st.textContent = 'Создаю счёт на оплату…';
+  if (supportState.timer) { clearTimeout(supportState.timer); supportState.timer = null; }
+  supportState.timer = setTimeout(() => {
+    if (!supportState.busy) return;
+    supportState.busy = false;
+    supportState.timer = null;
+    updateSupportSelection();
+    const st2 = $('#supportStatus');
+    if (st2) st2.textContent = '⚠️ Бот не ответил за 25 секунд. Проверь интернет и попробуй ещё раз.';
+  }, 25000);
   const cid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
   const ok = await relayPostInbox({ v: 1, type: 'support_invoice', cid, uid: chatState.uid, initData: tgInitData, amount, ts: Date.now() });
   if (!ok) {
+    if (supportState.timer) { clearTimeout(supportState.timer); supportState.timer = null; }
     supportState.busy = false;
     updateSupportSelection();
     if (st) st.textContent = '⚠️ Не удалось связаться с Telegram-ботом. Попробуй ещё раз.';
@@ -630,6 +640,7 @@ async function sendSupportInvoice() {
 }
 
 function handleSupportError(payload) {
+  if (supportState.timer) { clearTimeout(supportState.timer); supportState.timer = null; }
   supportState.busy = false;
   updateSupportSelection();
   const st = $('#supportStatus');
@@ -637,6 +648,7 @@ function handleSupportError(payload) {
 }
 
 function handleSupportInvoice(payload) {
+  if (supportState.timer) { clearTimeout(supportState.timer); supportState.timer = null; }
   const url = payload && payload.url;
   const amount = Number(payload && payload.amount) || supportState.amount;
   supportState.busy = false;
