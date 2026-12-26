@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Кубический мир</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0e17; font-family: 'Segoe UI', system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; display: block; }
+  #hud { position: fixed; top: 16px; left: 16px; color: #fff; z-index: 10; pointer-events: none; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
+  #hud h1 { font-size: 20px; letter-spacing: 1px; color: #7fd4ff; margin-bottom: 6px; }
+  #hud p { font-size: 13px; opacity: .85; line-height: 1.5; }
+  #hud .key { display: inline-block; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 5px; padding: 1px 7px; margin: 0 2px; font-size: 11px; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; z-index: 5; pointer-events: none; box-shadow: 0 0 6px rgba(255,255,255,.8); }
+  #panel { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: rgba(10,14,26,.82); border: 1px solid rgba(127,212,255,.35); border-radius: 14px; padding: 12px 22px; color: #fff; z-index: 10; text-align: center; backdrop-filter: blur(6px); }
+  #panel .stats { font-size: 13px; opacity: .9; margin-bottom: 6px; }
+  #panel .stats span { color: #ffd57f; font-weight: 600; }
+  #btn { background: linear-gradient(135deg,#3a8cf7,#7fd4ff); border: none; color: #0b1a2a; font-weight: 700; padding: 9px 22px; border-radius: 9px; cursor: pointer; font-size: 14px; letter-spacing: .5px; transition: transform .15s, box-shadow .15s; }
+  #btn:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(127,212,255,.45); }
+  #msg { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(10,14,26,.92); border: 1px solid #7fd4ff; border-radius: 18px; padding: 34px 46px; color: #fff; z-index: 20; text-align: center; backdrop-filter: blur(8px); max-width: 90%; }
+  #msg h2 { font-size: 28px; color: #7fd4ff; margin-bottom: 10px; }
+  #msg p { font-size: 15px; opacity: .92; line-height: 1.6; margin-bottom: 20px; }
+  #msg .big { font-size: 44px; font-weight: 800; color: #ffd57f; margin: 8px 0; letter-spacing: 2px; }
+  #msg button { background: linear-gradient(135deg,#ff8a3d,#ffd57f); border: none; color: #2a1405; font-weight: 700; font-size: 16px; padding: 12px 34px; border-radius: 10px; cursor: pointer; }
+  #msg button:hover { transform: scale(1.05); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="crosshair"></div>
+
+<div id="hud">
+  <h1>▲ 3D КУБИЧЕСКИЙ МИР</h1>
+  <p><span class="key">W A S D</span> движение &nbsp;·&nbsp; <span class="key">Пробел</span> прыжок &nbsp;·&nbsp; <span class="key">Shift</span> бег<br>
+  <span class="key">ЛКМ</span> поставить блок &nbsp;·&nbsp; <span class="key">ПКМ</span> удалить блок &nbsp;·&nbsp; <span class="key">1-4</span> материал &nbsp;·&nbsp; <span class="key">Esc</span> меню</p>
+</div>
+
+<div id="panel">
+  <div class="stats">Блоков установлено: <span id="placed">0</span> &nbsp;·&nbsp; Удалено: <span id="removed">0</span> &nbsp;·&nbsp; Материал: <span id="mat">Камень</span></div>
+  <button id="btn">Сбросить мир</button>
+</div>
+
+<div id="msg">
+  <h2>Добро пожаловать в 3D мир!</h2>
+  <p>Стройте и разрушайте кубический ландшафт прямо в браузере.<br>Нажмите <strong>«Играть»</strong> и захватите мышь (кликните по экрану).</p>
+  <div class="big">3D</div>
+  <button id="startBtn">▶ Играть</button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+  if (!gl) { document.body.innerHTML = '<div style="color:#fff;text-align:center;padding:60px;font-size:20px">Ваш браузер не поддерживает WebGL. Откройте страницу в Chrome/Firefox/Edge.</div>'; return; }
+
+  // ---------- Шейдеры ----------
+  const vsSrc = `#version 100
+    attribute vec3 aPos;
+    attribute vec3 aNormal;
+    attribute vec3 aColor;
+    uniform mat4 uModel;
+    uniform mat4 uView;
+    uniform mat4 uProj;
+    varying vec3 vNormal;
+    varying vec3 vColor;
+    varying vec3 vFragPos;
+    void main(){
+      vec4 world = uModel * vec4(aPos,1.0);
+      vFragPos = world.xyz;
+      vNormal = mat3(uModel) * aNormal;
+      vColor = aColor;
+      gl_Position = uProj * uView * world;
+    }`;
+  const fsSrc = `#version 100
+    precision mediump float;
+    varying vec3 vNormal;
+    varying vec3 vColor;
+    varying vec3 vFragPos;
+    uniform vec3 uLightDir;
+    uniform vec3 uCamPos;
+    void main(){
+      vec3 N = normalize(vNormal);
+      vec3 L = normalize(uLightDir);
+      float diff = max(dot(N,L),0.0);
+      vec3 V = normalize(uCamPos - vFragPos);
+      vec3 R = reflect(-L,N);
+      float spec = pow(max(dot(V,R),0.0),24.0);
+      vec3 ambient = vColor * 0.35;
+      vec3 light = vColor * diff * 0.75 + vec3(1.0) * spec * 0.35;
+      float fog = clamp((length(uCamPos - vFragPos)-40.0)/60.0,0.0,1.0);
+      vec3 col = mix(ambient+light, vec3(0.55,0.62,0.85), fog);
+      gl_FragColor = vec4(col,1.0);
+    }`;
+
+  function compile(type, src){
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  const attr = { pos: gl.getAttribLocation(prog,'aPos'), norm: gl.getAttribLocation(prog,'aNormal'), color: gl.getAttribLocation(prog,'aColor') };
+  const uni = { model: gl.getUniformLocation(prog,'uModel'), view: gl.getUniformLocation(prog,'uView'), proj: gl.getUniformLocation(prog,'uProj'), light: gl.getUniformLocation(prog,'uLightDir'), cam: gl.getUniformLocation(prog,'uCamPos') };
+
+  // ---------- Куб (36 вершин) ----------
+  const positions = new Float32Array([
+    // +Z
+    -0.5,-0.5, 0.5,  0.5,-0.5, 0.5,  0.5, 0.5, 0.5,  -0.5,-0.5, 0.5,  0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+    // -Z
+     0.5,-0.5,-0.5, -0.5,-0.5,-0.5, -0.5, 0.5,-0.5,   0.5,-0.5,-0.5, -0.5, 0.5,-0.5,  0.5, 0.5,-0.5,
+    // +X
+     0.5,-0.5, 0.5,  0.5,-0.5,-0.5,  0.5, 0.5,-0.5,   0.5,-0.5, 0.5,  0.5, 0.5,-0.5,  0.5, 0.5, 0.5,
+    // -X
+    -0.5,-0.5,-0.5, -0.5,-0.5, 0.5, -0.5, 0.5, 0.5,  -0.5,-0.5,-0.5, -0.5, 0.5, 0.5, -0.5, 0.5,-0.5,
+    // +Y
+    -0.5, 0.5, 0.5,  0.5, 0.5, 0.5,  0.5, 0.5,-0.5,  -0.5, 0.5, 0.5,  0.5, 0.5,-0.5, -0.5, 0.5,-0.5,
+    // -Y
+    -0.5,-0.5,-0.5,  0.5,-0.5,-0.5,  0.5,-0.5, 0.5,  -0.5,-0.5,-0.5,  0.5,-0.5, 0.5, -0.5,-0.5, 0.5
+  ]);
+  const normals = new Float32Array([
+    0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,
+    0,0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,
+    1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,
+    -1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,
+    0,1,0,0,1,0,0,1,0,0,1,0,
+    0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,0,0,-1,0
+  ]);
+  const COLORS = [
+    [0.62,0.55,0.42],[0.55,0.45,0.32],[0.78,0.70,0.55],[0.50,0.42,0.30],
+    [0.42,0.55,0.38],[0.36,0.50,0.32],[0.52,0.62,0.44],[0.34,0.44,0.28],
+    [0.55,0.42,0.62],[0.46,0.34,0.55],[0.66,0.52,0.72],[0.40,0.30,0.50],
+    [0.72,0.42,0.32],[0.62,0.32,0.22],[0.82,0.55,0.40],[0.55,0.26,0.18],
+    [0.45,0.58,0.72],[0.34,0.50,0.66],[0.56,0.70,0.82],[0.28,0.42,0.58],
+    [0.82,0.78,0.62],[0.70,0.66,0.50],[0.90,0.86,0.72],[0.62,0.58,0.44]
+  ];
+  const colorData = new Float32Array(36*3);
+  for(let i=0;i<36;i++){ const c = COLORS[i%COLORS.length]; colorData[i*3]=c[0]; colorData[i*3+1]=c[1]; colorData[i*3+2]=c[2]; }
+
+  const bufPos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+  const bufNor = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufNor); gl.bufferData(gl.ARRAY_BUFFER, normals, gl.STATIC_DRAW);
+  const bufCol = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufCol); gl.bufferData(gl.ARRAY_BUFFER, colorData, gl.STATIC_DRAW);
+
+  function setupAttr(buf, loc, stride){ gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, stride, 0); }
+
+  // ---------- Мир: воксельная карта ----------
+  const SIZE = 40; const HEIGHT = 8;
+  const world = new Int8Array(SIZE*SIZE*HEIGHT);
+  const W = SIZE, H = HEIGHT;
+  function idx(x,y,z){ return (y*W + z)*W + x; }
+  function setBlk(x,y,z,v){ if(x<0||z<0||x>=W||z>=W||y<0||y>=H) return; world[idx(x,y,z)] = v; }
+  function getBlk(x,y,z){ if(x<0||z<0||x>=W||z>=W||y<0||y>=H) return 0; return world[idx(x,y,z)]; }
+
+  // Генерация ландшафта (шум на основе синуса — детерминированный)
+  for(let x=0;x<W;x++) for(let z=0;z<W;z++){
+    let h = 2 + Math.floor( (Math.sin(x*0.12)+Math.cos(z*0.1)+Math.sin((x+z)*0.07))*1.6 + Math.sin(x*0.31)*0.4 + Math.cos(z*0.27)*0.4 );
+    h = Math.max(1, Math.min(H-1, h));
+    for(let y=0;y<h;y++) setBlk(x,y,z,1);
+    // случайные "деревья"-столбики
+    if((x*7+z*13)%23===3 && h<H-3){ setBlk(x,h,z,2); setBlk(x,h+1,z,2); setBlk(x,h+2,z,3); }
+  }
+  // стартовая площадка
+  for(let x=18;x<23;x++) for(let z=18;z<23;z++) for(let y=0;y<3;y++) setBlk(x,y,z,1);
+
+  // ---------- Матрица ----------
+  function m4mul(a,b){
+    const o = new Float32Array(16);
+    for(let i=0;i<4;i++) for(let j=0;j<4;j++){
+      let s=0; for(let k=0;k<4;k++) s+=a[i*4+k]*b[k*4+j]; o[i*4+j]=s;
+    }
+    return o;
+  }
+  function perspective(fovy,asp,near,far){
+    const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+    return new Float32Array([f/asp,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,2*far*near*nf, 0,0,-1,0]);
+  }
+  function lookAt(eye,center,up){
+    const z = normalize(sub(center,eye)); const x = normalize(cross(up,z)); const y = cross(z,x);
+    return new Float32Array([
+      x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+      -dot(x,eye),-dot(y,eye),-dot(z,eye),1
+    ]);
+  }
+  function sub(a,b){ return [a[0]-b[0],a[1]-b[1],a[2]-b[2]]; }
+  function dot(a,b){ return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+  function cross(a,b){ return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function normalize(v){ const l=Math.hypot(v[0],v[1],v[2])||1; return [v[0]/l,v[1]/l,v[2]/l]; }
+  function translate(m,x,y,z){ const o=m.slice(); o[12]+=m[0]*x+m[4]*y+m[8]*z; o[13]+=m[1]*x+m[5]*y+m[9]*z; o[14]+=m[2]*x+m[6]*y+m[10]*z; return o; }
+
+  // ---------- Камера ----------
+  const cam = { x:20.5, y:5.5, z:20.5, yaw:0.8, pitch:0.0 };
+  const keys = {};
+  let locked = false;
+  let placedCount = 0, removedCount = 0;
+
+  // ---------- Рейкаст (выбор блока) ----------
+  function raycast(){
+    const d = [Math.sin(cam.yaw)*Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw)*Math.cos(cam.pitch)];
+    let x=cam.x, y=cam.y, z=cam.z;
+    for(let i=0;i<160;i++){
+      x+=d[0]*0.1; y+=d[1]*0.1; z+=d[2]*0.1;
+      const bx=Math.floor(x), by=Math.floor(y), bz=Math.floor(z);
+      if(getBlk(bx,by,bz)!==0) return {x:bx,y:by,z:bz, nx:Math.round((x-bx)/0.1*0.01)||0, nz:0};
+    }
+    return null;
+  }
+  function adjacent(p){
+    if(!p) return null;
+    const d = [Math.sin(cam.yaw)*Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw)*Math.cos(cam.pitch)];
+    let x=cam.x,y=cam.y,z=cam.z;
+    let prev=null;
+    for(let i=0;i<160;i++){
+      x+=d[0]*0.05; y+=d[1]*0.05; z+=d[2]*0.05;
+      const bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);
+      if(getBlk(bx,by,bz)!==0) return prev;
+      prev={x:bx,y:by,z:bz};
+    }
+    return null;
+  }
+
+  // ---------- Ввод ----------
+  canvas.addEventListener('click', ()=>{ canvas.requestPointerLock && canvas.requestPointerLock(); });
+  document.addEventListener('pointerlockchange', ()=>{ locked = document.pointerLockElement === canvas; });
+  document.addEventListener('mousemove', e=>{
+    if(!locked) return;
+    cam.yaw -= e.movementX*0.0022;
+    cam.pitch -= e.movementY*0.0022;
+    cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch));
+  });
+  document.addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='Space') e.preventDefault(); });
+  document.addEventListener('keyup', e=>{ keys[e.code]=false; });
+  document.addEventListener('mousedown', e=>{
+    if(!locked) return;
+    const p = raycast();
+    if(e.button===0){ // ЛКМ — поставить
+      const a = adjacent(p);
+      if(a && getBlk(a.x,a.y,a.z)===0){ setBlk(a.x,a.y,a.z,1); placedCount++; }
+    } else if(e.button===2){ // ПКМ — удалить
+      if(p && getBlk(p.x,p.y,p.z)!==0){ setBlk(p.x,p.y,p.z,0); removedCount++; }
+    }
+  });
+  canvas.addEventListener('contextmenu', e=>e.preventDefault());
+
+  // материалы 1-4
+  const MATS = ['Камень','Земля','Дерево','Листва'];
+  let matIdx = 0;
+  document.addEventListener('keydown', e=>{
+    const n = parseInt(e.key);
+    if(n>=1&&n<=4){ matIdx = n-1; }
+  });
+
+  document.getElementById('btn').addEventListener('click', resetWorld);
+  function resetWorld(){
+    for(let i=0;i<world.length;i++) world[i]=0;
+    for(let x=0;x<W;x++) for(let z=0;z<W;z++){
+      let h = 2 + Math.floor( (Math.sin(x*0.12)+Math.cos(z*0.1)+Math.sin((x+z)*0.07))*1.6 );
+      h = Math.max(1, Math.min(H-1, h));
+      for(let y=0;y<h;y++) setBlk(x,y,z,1);
+      if((x*7+z*13)%23===3 && h<H-3){ setBlk(x,h,z,2); setBlk(x,h+1,z,2); setBlk(x,h+2,z,3); }
+    }
+    cam.x=20.5; cam.y=5.5; cam.z=20.5;
+    placedCount=0; removedCount=0;
+  }
+
+  document.getElementById('startBtn').addEventListener('click', ()=>{
+    document.getElementById('msg').classList.add('hidden');
+    canvas.requestPointerLock && canvas.requestPointerLock();
+  });
+
+  // ---------- Гравитация / физика ----------
+  let vy = 0, onGround = false;
+  function physics(dt){
+    const spd = (keys['ShiftLeft']||keys['ShiftRight']) ? 7 : 4;
+    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
+    const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+    let dx=0, dz=0;
+    if(keys['KeyW']){ dx+=fx; dz+=fz; }
+    if(keys['KeyS']){ dx-=fx; dz-=fz; }
+    if(keys['KeyD']){ dx+=rx; dz+=rz; }
+    if(keys['KeyA']){ dx-=rx; dz-=rz; }
+    const l = Math.hypot(dx,dz)||1; dx/=l; dz/=l;
+    cam.x += dx*spd*dt; cam.z += dz*spd*dt;
+    if((keys['Space']) && onGround){vy = 7.5; onGround = false; }
+
+    // гравитация
+    vy -= 16 * dt;
+    cam.y += vy * dt;
+    const foot = Math.floor(cam.y - 0.6);
+    const cx = Math.floor(cam.x), cz = Math.floor(cam.z);
+    if (vy < 0) {
+      for (let yy = foot; yy <= foot + 1; yy++) {
+        if (getBlk(cx, yy, cz) !== 0) {
+          cam.y = yy + 1.6; vy = 0; onGround = true; break;
+        }
+      }
+    }
+    if (getBlk(cx, Math.floor(cam.y - 0.2), cz) === 0) onGround = false;
+    cam.y = Math.max(cam.y, 1.6);
+  }
+
+  // ---------- Меш: собираем видимые грани ----------
+  const VERT = new Float32Array(6 * 6 * 3 * 4 * 100000);
+  const NORM = new Float32Array(6 * 6 * 3 * 4 * 100000);
+  const COLR = new Float32Array(6 * 6 * 3 * 4 * 100000);
+  let vcount = 0;
+  const faces = [
+    { n: [0,1,0], u:[1,0,0], v:[0,0,1] }, // верх
+    { n: [0,-1,0], u:[1,0,0], v:[0,0,-1] }, // низ
+    { n: [-1,0,0], u:[0,0,1], v:[0,1,0] }, // -x
+    { n: [1,0,0], u:[0,0,-1], v:[0,1,0] }, // +x
+    { n: [0,0,-1], u:[1,0,0], v:[0,1,0] }, // -z
+    { n: [0,0,1], u:[-1,0,0], v:[0,1,0] }  // +z
+  ];
+  const shades = [1.0, 0.55, 0.7, 0.7, 0.8, 0.9];
+
+  function rebuild(){
+    vcount = 0;
+    for(let x=0;x<W;x++) for(let z=0;z<W;z++) for(let y=0;y<H;y++){
+      const t = getBlk(x,y,z);
+      if(t===0) continue;
+      for(const f of faces){
+        const nx=x+f.n[0], ny=y+f.n[1], nz=z+f.n[2];
+        if(getBlk(nx,ny,nz)!==0) continue;
+        const c = t===1?[0.55,0.42,0.3]:t===2?[0.34,0.24,0.14]:[0.2,0.55,0.28];
+        const s = shades[faces.indexOf(f)];
+        const base = [x,y,z];
+        for(let i=0;i<4;i++){
+          const sx = (i===0||i===3)?0:1, sz = (i===0||i===1)?0:1;
+          const px = base[0] + f.u[0]*sx + f.v[0]*sz;
+          const py = base[1] + f.u[1]*sx + f.v[1]*sz;
+          const pz = base[2] + f.u[2]*sx + f.v[2]*sz;
+          VERT[vcount*3]=px; VERT[vcount*3+1]=py; VERT[vcount*3+2]=pz;
+          NORM[vcount*3]=f.n[0]; NORM[vcount*3+1]=f.n[1]; NORM[vcount*3+2]=f.n[2];
+          COLR[vcount*3]=c[0]*s; COLR[vcount*3+1]=c[1]*s; COLR[vcount*3+2]=c[2]*s;
+          vcount++;
+        }
+      }
+    }
+  }
+
+  // ---------- Рендер ----------
+  const proj = perspective(1.35, canvas.width/canvas.height, 0.1, 200);
+  const model = new Float32Array(16); model[0]=model[5]=model[10]=model[15]=1;
+  const vbuf = gl.createBuffer(), nbuf = gl.createBuffer(), cbuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbuf); gl.bufferData(gl.ARRAY_BUFFER, VERT, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, nbuf); gl.bufferData(gl.ARRAY_BUFFER, NORM, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, cbuf); gl.bufferData(gl.ARRAY_BUFFER, COLR, gl.DYNAMIC_DRAW);
+
+  function draw(){
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    gl.useProgram(prog);
+    const view = lookAt([cam.x,cam.y,cam.z],[cam.x+Math.sin(cam.yaw)*Math.cos(cam.pitch),cam.y+Math.sin(cam.pitch),cam.z+Math.cos(cam.yaw)*Math.cos(cam.pitch)],[0,1,0]);
+    let mvp = m4mul(proj, view);
+    gl.uniformMatrix4fv(uMVP,false,mvp);
+    gl.uniformMatrix4fv(uModel,false,model);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbuf);
+    gl.bufferData(gl.ARRAY_BUFFER, VERT, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, nbuf);
+    gl.bufferData(gl.ARRAY_BUFFER, NORM, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aNor); gl.vertexAttribPointer(aNor,3,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cbuf);
+    gl.bufferData(gl.ARRAY_BUFFER, COLR, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol,3,gl.FLOAT,false,0,0);
+
+    gl.drawArrays(gl.TRIANGLES, 0, vcount);
+  }
+
+  // ---------- HUD ----------
+  function hud(){
+    const p = raycast();
+    document.getElementById('pos').textContent = cam.x.toFixed(1)+', '+cam.y.toFixed(1)+', '+cam.z.toFixed(1);
+    document.getElementById('mat').textContent = MATS[matIdx];
+    document.getElementById('stats').textContent = 'Поставлено: '+placedCount+'  Удалено: '+removedCount+'  Видимых граней: '+vcount;
+    const h = document.getElementById('hint');
+    h.textContent = p ? 'ЛКМ — поставить  ПКМ — удалить' : 'Смотри на блок';
+  }
+
+  // ---------- Цикл ----------
+  let last = performance.now();
+  function loop(t){
+    const dt = Math.min(0.05,(t-last)/1000); last=t;
+    physics(dt);
+    rebuild();
+    draw();
+    hud();
+    requestAnimationFrame(loop);
+  }
+  rebuild();
+  requestAnimationFrame(loop);
+})();</script></body></html>
