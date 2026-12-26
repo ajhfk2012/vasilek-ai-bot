@@ -430,19 +430,21 @@
     setState('run');
   }
 
-  document.getElementById('btnStart').addEventListener('click', startGame);
-  document.getElementById('btnResume').addEventListener('click', resume);
-  document.getElementById('btnRestart').addEventListener('click', startGame);
-  document.getElementById('btnAgain').addEventListener('click', startGame);
-  document.getElementById('btnHome').addEventListener('click', ()=>{ reset(); setState('menu'); });
-  document.getElementById('btnPause').addEventListener('click', pauseGame);
-
-  // кнопки на экране (моб.)
-  document.getElementById('btnLeft').addEventListener('touchstart', e=>{ e.preventDefault(); KEY.left=true; });
-  document.getElementById('btnLeft').addEventListener('touchend', e=>{ e.preventDefault(); KEY.left=false; });
-  document.getElementById('btnRight').addEventListener('touchstart', e=>{ e.preventDefault(); KEY.right=true; });
-  document.getElementById('btnRight').addEventListener('touchend', e=>{ e.preventDefault(); KEY.right=false; });
-  document.getElementById('btnPauseM').addEventListener('touchstart', e=>{ e.preventDefault(); if(running && !over){ paused?resume():pauseGame(); } });
+  function on(id, ev, fn, opts){
+    const n = document.getElementById(id);
+    if (n) n.addEventListener(ev, fn, opts);
+  }
+  on('btnStart', 'click', startGame);
+  on('btnResume', 'click', resume);
+  on('btnRestartFromPause', 'click', startGame);
+  on('btnAgain', 'click', startGame);
+  on('btnHome', 'click', ()=>{ reset(); setState('menu'); });
+  on('btnPause', 'click', pauseGame);
+  on('btnLeft', 'touchstart', e=>{ e.preventDefault(); KEY.left=true; }, {passive:false});
+  on('btnLeft', 'touchend', e=>{ e.preventDefault(); KEY.left=false; });
+  on('btnRight', 'touchstart', e=>{ e.preventDefault(); KEY.right=true; }, {passive:false});
+  on('btnRight', 'touchend', e=>{ e.preventDefault(); KEY.right=false; });
+  on('btnPauseM', 'touchstart', e=>{ e.preventDefault(); if(running && !over){ paused?resume():pauseGame(); } });
 
   // мышь для десктопа
   cv.addEventListener('mousemove', e=>{
