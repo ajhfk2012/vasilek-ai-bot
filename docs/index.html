@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="assets/vasek-icon.png?v=2">
 <link rel="apple-touch-icon" href="assets/vasek-icon.png?v=2">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <div id="app">
@@ -21,6 +21,7 @@
       </div>
     </div>
     <div class="topbar-right">
+      <button class="profile-btn" id="profileBtn" type="button" title="Твой аккаунт"></button>
       <button class="theme-btn" id="themeBtn" type="button" title="Сменить тему">☀️</button>
       <div class="online"><span class="dot"></span>онлайн</div>
     </div>
@@ -42,6 +43,7 @@
         <button class="chip" type="button" data-text="Сделай файл со списком покупок в docx">📄 Файл</button>
         <button class="chip" type="button" data-text="Придумай интересную идею для дня и коротко опиши, как её реализовать">✨ Идея дня</button>
         <button class="chip" type="button" data-text="Сделай красивый сайт-визитку для кофейни в одном HTML-файле">🌐 Сделай сайт</button>
+        <button class="chip support-chip" id="supportBtn" type="button">⭐ Поддержать разработку</button>
       </div>
       <div class="progress-card hidden" id="chatProgress">
         <div class="progress-avatar"><img src="assets/vasek.jpg?v=2" alt="Васёк"></div>
@@ -108,7 +110,41 @@
       <div class="hint-line">Русские шашки: бить обязательно, дамки летают. Вы играете белыми.</div>
     </section>
   </main>
+
+  <div class="sheet hidden" id="accountSheet">
+    <div class="sheet-card account-card">
+      <button class="sheet-close" id="accountClose" type="button" title="Закрыть">✕</button>
+      <div class="sheet-title">Твой аккаунт</div>
+      <div class="sheet-avatar user-avatar" id="accountAvatar"></div>
+      <div class="sheet-name" id="accountName">Гость</div>
+      <div class="sheet-username" id="accountUsername"></div>
+      <div class="sheet-id" id="accountId"></div>
+      <div class="sheet-badge" id="accountBadge">Открой мини-приложение из Telegram</div>
+      <button class="btn support-open" id="supportFromAccount" type="button">⭐ Поддержать разработку</button>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="supportSheet">
+    <div class="sheet-card support-card">
+      <button class="sheet-close" id="supportClose" type="button" title="Закрыть">✕</button>
+      <div class="sheet-title">⭐ Поддержать разработку</div>
+      <div class="sheet-text">Спасибо! Звёзды уходят <b>@Fifnid</b> на развитие Васька.</div>
+      <div class="stars-grid" id="starsGrid">
+        <button class="star-btn" type="button" data-amount="5">5 ⭐</button>
+        <button class="star-btn" type="button" data-amount="10">10 ⭐</button>
+        <button class="star-btn active" type="button" data-amount="25">25 ⭐</button>
+        <button class="star-btn" type="button" data-amount="50">50 ⭐</button>
+        <button class="star-btn" type="button" data-amount="100">100 ⭐</button>
+      </div>
+      <div class="custom-star">
+        <input id="customStars" type="number" min="1" max="10000" placeholder="Своя сумма" inputmode="numeric">
+        <span>⭐</span>
+      </div>
+      <button class="btn support-send" id="supportSend" type="button">Отправить 25 ⭐</button>
+      <div class="sheet-hint" id="supportStatus"></div>
+    </div>
+  </div>
 </div>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>
